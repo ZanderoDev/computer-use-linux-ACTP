@@ -1,44 +1,77 @@
 ---
 name: hermes-setup
-description: "Hermes agent setup for the computer-use-linux MCP server."
+description: "Hermes agent setup for the computer-use-linux MCP server in ACTP-only or Hybrid ACTP mode."
 ---
 
-# Hermes Setup
+# Hermes Setup (ACTP)
 
-Add the server with the Hermes MCP CLI:
+Configure `computer-use-linux` as a **2-primitive ACTP MCP server** (`actp_find` + `actp_run`) so Hermes avoids loading 20+ raw desktop schemas and executes multi-step `ACTP-IR` desktop plans in a single turn.
 
-```bash
-hermes mcp add computer-use-linux --command computer-use-linux --args mcp
-hermes mcp test computer-use-linux
-hermes mcp configure computer-use-linux
-```
+## Recommended: ACTP-Only Mode (`COMPUTER_USE_LINUX_ACTP_ONLY=1`)
 
-`configure` opens Hermes' tool-selection UI for this MCP server.
-
-The generated config holds `command`, `args` and `enabled`, plus
-`tools.include` when you pick a subset of tools:
+Add the server in your Hermes config (`~/.hermes/config.yaml` or via `hermes mcp add`):
 
 ```yaml
 mcp_servers:
   computer-use-linux:
-    command: computer-use-linux
+    command: /path/to/computer-use-linux
     args: ["mcp"]
+    env:
+      COMPUTER_USE_LINUX_ACTP_ONLY: "1"
     enabled: true
 ```
 
-Hermes defaults to a 300-second tool-call timeout and a 60-second connect
-timeout. Add `timeout` or `connect_timeout` under the server to change them.
+If `computer-use-linux` is on `PATH`, you can set `command: computer-use-linux`.
 
-If the binary is not on `PATH`, pass the absolute path to `--command`.
+Restart Hermes after updating the MCP config, then test with:
 
-Hermes registers tools using the `mcp_<server>_<tool>` pattern. With this config, tool names are prefixed as `mcp_computer_use_linux_`, for example:
+```bash
+hermes mcp test computer-use-linux
+```
 
-| MCP tool | Hermes tool name |
-| --- | --- |
-| `doctor` | `mcp_computer_use_linux_doctor` |
-| `get_app_state` | `mcp_computer_use_linux_get_app_state` |
-| `list_windows` | `mcp_computer_use_linux_list_windows` |
-| `click` | `mcp_computer_use_linux_click` |
-| `type_text` | `mcp_computer_use_linux_type_text` |
+Hermes prefixes MCP tools with `mcp_<server>_<tool>`. In ACTP-only mode, only two tools are exposed:
 
-Restart Hermes after changing MCP config.
+| MCP tool | Hermes tool name | Purpose |
+| --- | --- | --- |
+| `actp_find` | `mcp_computer_use_linux_actp_find` | Semantic `ACTP-SGIE` discovery over `desktop.*` tools (`catalog`, `compact`, `full`) |
+| `actp_run` | `mcp_computer_use_linux_actp_run` | Execute total-functional `ACTP-IR` plans against `desktop.*` tools |
+
+## Optional: Hybrid Mode
+
+To expose both `actp_find`/`actp_run` and the standard individual MCP desktop tools, replace `COMPUTER_USE_LINUX_ACTP_ONLY: "1"` with:
+
+```yaml
+    env:
+      COMPUTER_USE_LINUX_ENABLE_ACTP: "1"
+```
+
+## Quick `ACTP-IR` Plan Examples for Hermes
+
+- **List open windows (single-call implicit return):**
+  ```text
+  desktop.list_windows()
+  ```
+- **Launch a GUI app directly:**
+  ```text
+  desktop.launch_app(app="dolphin")
+  ```
+- **Find a window by title and focus it in one turn:**
+  ```text
+  w = desktop.list_windows()
+  win = get(w, "windows") | filter(regex(title, "Firefox")) | first()
+  wid = get(win, "window_id")
+  return desktop.activate_window(window_id=wid, include_tree=true)
+  ```
+- **Observe app state and click a button with post-action screenshot:**
+  ```text
+  s = desktop.get_app_state(app_id="dolphin", interactive_only=true)
+  sid = get(s, "snapshot_id")
+  return desktop.click(role="button", name="New Folder", snapshot_id=sid, screenshot_after=true)
+  ```
+- **Keyboard shortcuts & typing:**
+  ```text
+  desktop.press_key(key="Ctrl+S")
+  ```
+  ```text
+  desktop.type_text(text="hello world", window_id=12345)
+  ```

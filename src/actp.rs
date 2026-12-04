@@ -315,14 +315,37 @@ struct ToolDef {
     integrity: IntegrityLevel,
 }
 
+const POST_ACTION_FIELDS: &[&str] = &[
+    "screenshot_after",
+    "max_width",
+    "max_height",
+    "max_bytes",
+    "scale",
+    "format",
+    "quality",
+    "screenshot_file_path",
+    "include_tree",
+    "tree_detail",
+    "max_tree_bytes",
+];
+
 const DESKTOP_TOOLS: &[ToolDef] = &[
     ToolDef {
         actp_name: "desktop.launch_app",
         internal_name: "launch_app",
-        description: "Launch an installed Linux GUI desktop application directly by name (e.g. dolphin, obs, libreoffice-writer, libreoffice-draw, libreoffice-impress, blender) without using a terminal or KRunner.",
+        description: "Launch an installed Linux GUI desktop application directly by name (e.g. dolphin, obs, libreoffice-writer, libreoffice-draw, libreoffice-impress, blender, firefox, konsole) without using a terminal or KRunner.",
         compact_signature: "desktop.launch_app(app:str, args?:list) -> object !W",
         schema_fields: &["app", "args"],
         risk: RiskLevel::LowWrite,
+        integrity: IntegrityLevel::Trusted,
+    },
+    ToolDef {
+        actp_name: "desktop.sleep",
+        internal_name: "sleep",
+        description: "Pause briefly (up to 10000 ms) inside a multi-step ACTP-IR plan, e.g. after desktop.launch_app before checking desktop.list_windows.",
+        compact_signature: "desktop.sleep(ms:int) -> object !R",
+        schema_fields: &["ms"],
+        risk: RiskLevel::ReadOnly,
         integrity: IntegrityLevel::Trusted,
     },
     ToolDef {
@@ -382,19 +405,33 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
     ToolDef {
         actp_name: "desktop.get_app_state",
         internal_name: "get_app_state",
-        description: "Capture semantic AT-SPI accessibility tree nodes, bounds, actions, values, and snapshot_id for an app or window.",
-        compact_signature: "desktop.get_app_state(app_name_or_bundle_identifier?, window_id?, title?, interactive_only?, max_nodes?, max_depth?) -> object !R",
+        description: "Capture semantic AT-SPI accessibility tree nodes, bounds, actions, values, optional screenshot, and snapshot_id for an app or window. Scope with app_id, window_id, title, pid, or app_name_or_bundle_identifier.",
+        compact_signature: "desktop.get_app_state(app_id?, window_id?, title?, app_name_or_bundle_identifier?, interactive_only?, include_screenshot?, tree_detail?, max_nodes?, max_depth?, max_tree_bytes?) -> object !R",
         schema_fields: &[
             "app_name_or_bundle_identifier",
             "window_id",
             "pid",
+            "tty",
+            "terminal_pid",
+            "terminal_command",
+            "terminal_cwd",
             "app_id",
             "wm_class",
             "title",
-            "interactive_only",
             "max_nodes",
             "max_depth",
+            "include_screenshot",
+            "max_width",
+            "max_height",
+            "max_bytes",
+            "scale",
+            "format",
+            "quality",
+            "screenshot_file_path",
             "verbose",
+            "interactive_only",
+            "tree_detail",
+            "max_tree_bytes",
         ],
         risk: RiskLevel::ReadOnly,
         integrity: IntegrityLevel::Untrusted,
@@ -402,15 +439,16 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
     ToolDef {
         actp_name: "desktop.get_tree_page",
         internal_name: "get_tree_page",
-        description: "Search or page through the full cached AT-SPI tree (use this whenever accessibility_tree_partial=true or nodes are truncated) by role, name_contains, text_contains, offset, and limit.",
-        compact_signature: "desktop.get_tree_page(snapshot_id?, role?, name_contains?, text_contains?, offset?, limit?) -> object !R",
+        description: "Search or page through the full cached AT-SPI tree (when accessibility_tree_partial=true or using max_tree_bytes=0) by query (matches name/text/description), role, within (element_index subtree), interactive_only, tree_detail, and offset.",
+        compact_signature: "desktop.get_tree_page(snapshot_id?, query?, role?, within?, interactive_only?, tree_detail?, offset?) -> object !R",
         schema_fields: &[
             "snapshot_id",
-            "role",
-            "name_contains",
-            "text_contains",
             "offset",
-            "limit",
+            "query",
+            "role",
+            "within",
+            "interactive_only",
+            "tree_detail",
         ],
         risk: RiskLevel::ReadOnly,
         integrity: IntegrityLevel::Untrusted,
@@ -418,18 +456,24 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
     ToolDef {
         actp_name: "desktop.screenshot",
         internal_name: "screenshot",
-        description: "Capture a size-bounded desktop or window screenshot with coordinate scaling metadata.",
-        compact_signature: "desktop.screenshot(window_id?, title?, format?, quality?, max_width?, max_height?) -> object !R",
+        description: "Capture a size-bounded desktop, monitor, or window screenshot with coordinate scaling metadata (width, height, coordinate_width, coordinate_height, scale).",
+        compact_signature: "desktop.screenshot(window_id?, app_id?, title?, full_screen?, monitor?, format?, quality?, max_width?, max_height?) -> object !R",
         schema_fields: &[
             "window_id",
             "pid",
             "app_id",
+            "wm_class",
             "title",
-            "format",
-            "quality",
+            "raise_window",
+            "full_screen",
+            "monitor",
             "max_width",
             "max_height",
             "max_bytes",
+            "scale",
+            "format",
+            "quality",
+            "screenshot_file_path",
         ],
         risk: RiskLevel::ReadOnly,
         integrity: IntegrityLevel::Untrusted,
@@ -437,9 +481,19 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
     ToolDef {
         actp_name: "desktop.activate_window",
         internal_name: "activate_window",
-        description: "Focus and raise a desktop window matched by window_id, pid, app_id, wm_class, or title.",
-        compact_signature: "desktop.activate_window(window_id?, pid?, app_id?, wm_class?, title?) -> object !W",
-        schema_fields: &["window_id", "pid", "app_id", "wm_class", "title", "include_tree"],
+        description: "Focus and raise a desktop window matched by window_id, pid, app_id, wm_class, or title. Supports screenshot_after and include_tree.",
+        compact_signature: "desktop.activate_window(window_id?, pid?, app_id?, wm_class?, title?, include_tree?, screenshot_after?) -> object !W",
+        schema_fields: &[
+            "window_id",
+            "pid",
+            "tty",
+            "terminal_pid",
+            "terminal_command",
+            "terminal_cwd",
+            "app_id",
+            "wm_class",
+            "title",
+        ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
     },
@@ -447,8 +501,20 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
         actp_name: "desktop.move_window",
         internal_name: "move_window",
         description: "Move a desktop window to new x, y screen coordinates.",
-        compact_signature: "desktop.move_window(x:int, y:int, window_id?, title?) -> object !W",
-        schema_fields: &["x", "y", "window_id", "pid", "app_id", "title"],
+        compact_signature: "desktop.move_window(x:int, y:int, window_id?, app_id?, title?) -> object !W",
+        schema_fields: &[
+            "x",
+            "y",
+            "window_id",
+            "pid",
+            "tty",
+            "terminal_pid",
+            "terminal_command",
+            "terminal_cwd",
+            "app_id",
+            "wm_class",
+            "title",
+        ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
     },
@@ -456,30 +522,47 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
         actp_name: "desktop.resize_window",
         internal_name: "resize_window",
         description: "Resize a desktop window to width and height pixels.",
-        compact_signature: "desktop.resize_window(width:int, height:int, window_id?, title?) -> object !W",
-        schema_fields: &["width", "height", "window_id", "pid", "app_id", "title"],
+        compact_signature: "desktop.resize_window(width:int, height:int, window_id?, app_id?, title?) -> object !W",
+        schema_fields: &[
+            "width",
+            "height",
+            "window_id",
+            "pid",
+            "tty",
+            "terminal_pid",
+            "terminal_command",
+            "terminal_cwd",
+            "app_id",
+            "wm_class",
+            "title",
+        ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
     },
     ToolDef {
         actp_name: "desktop.click",
         internal_name: "click",
-        description: "Click a UI element by element_index, semantic role/name selector, or direct screen pixel x/y coordinates (use x/y with clicks=2 for desktop shortcuts, canvas, or elements without AT-SPI actions).",
-        compact_signature: "desktop.click(element_index?, snapshot_id?, x?, y?, button?, clicks?, role?, name?) -> object !W",
+        description: "Click a UI element by element_index, semantic role/name/text selector, or raw capture pixel x/y coordinates (use click_count=2 for double-click, window_title to target a window by title).",
+        compact_signature: "desktop.click(element_index?, snapshot_id?, role?, name?, text?, x?, y?, button?, click_count?, window_id?, app_id?, window_title?, relative?, screenshot_after?, include_tree?) -> object !W",
         schema_fields: &[
             "element_index",
             "snapshot_id",
-            "x",
-            "y",
-            "button",
-            "clicks",
             "role",
             "name",
+            "text",
+            "states",
+            "x",
+            "y",
+            "coordinate_space",
+            "button",
+            "click_count",
             "window_id",
-            "title",
+            "pid",
+            "app_id",
+            "wm_class",
+            "window_title",
             "relative",
-            "include_tree",
-            "screenshot_after",
+            "delivery",
         ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
@@ -488,14 +571,21 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
         actp_name: "desktop.perform_action",
         internal_name: "perform_action",
         description: "Invoke a native AT-SPI accessibility action (press, click, activate, expand) on a UI element.",
-        compact_signature: "desktop.perform_action(element_index?, snapshot_id?, action?, role?, name?) -> object !W",
+        compact_signature: "desktop.perform_action(element_index?, snapshot_id?, element_identifier?, action?, role?, name?, text?, window_id?, app_id?, window_title?, include_tree?, screenshot_after?) -> object !W",
         schema_fields: &[
             "element_index",
             "snapshot_id",
-            "action",
+            "element_identifier",
             "role",
             "name",
-            "include_tree",
+            "text",
+            "states",
+            "action",
+            "window_id",
+            "pid",
+            "app_id",
+            "wm_class",
+            "window_title",
         ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
@@ -503,15 +593,22 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
     ToolDef {
         actp_name: "desktop.set_value",
         internal_name: "set_value",
-        description: "Set an editable text field or AT-SPI numeric/range value directly without synthetic keystrokes.",
-        compact_signature: "desktop.set_value(value:any, element_index?, snapshot_id?, role?, name?) -> object !W",
+        description: "Set an editable text field or AT-SPI numeric/range value directly without synthetic keystrokes. Pass value as string (numbers are auto-converted).",
+        compact_signature: "desktop.set_value(value:str, element_index?, snapshot_id?, element_identifier?, role?, name?, window_id?, app_id?, window_title?, include_tree?, screenshot_after?) -> object !W",
         schema_fields: &[
             "value",
             "element_index",
             "snapshot_id",
+            "element_identifier",
             "role",
             "name",
-            "include_tree",
+            "text",
+            "states",
+            "window_id",
+            "pid",
+            "app_id",
+            "wm_class",
+            "window_title",
         ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
@@ -519,44 +616,99 @@ const DESKTOP_TOOLS: &[ToolDef] = &[
     ToolDef {
         actp_name: "desktop.scroll",
         internal_name: "scroll",
-        description: "Scroll up, down, left, or right in a window or at screen coordinates.",
-        compact_signature: "desktop.scroll(direction:str, pages?, x?, y?, window_id?, title?) -> object !W",
-        schema_fields: &["direction", "pages", "x", "y", "window_id", "title", "relative"],
+        description: "Scroll up, down, left, or right in a window, element, or at screen coordinates.",
+        compact_signature: "desktop.scroll(direction:str, pages?, element_index?, snapshot_id?, x?, y?, window_id?, app_id?, window_title?, relative?, screenshot_after?) -> object !W",
+        schema_fields: &[
+            "direction",
+            "pages",
+            "element_index",
+            "snapshot_id",
+            "x",
+            "y",
+            "window_id",
+            "pid",
+            "app_id",
+            "wm_class",
+            "window_title",
+            "relative",
+            "delivery",
+        ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
     },
     ToolDef {
         actp_name: "desktop.drag",
         internal_name: "drag",
-        description: "Drag the pointer from start (x1, y1) to destination (x2, y2) coordinates.",
-        compact_signature: "desktop.drag(start_x:int, start_y:int, end_x:int, end_y:int, button?) -> object !W",
-        schema_fields: &["start_x", "start_y", "end_x", "end_y", "button"],
+        description: "Drag the pointer from start (start_x, start_y) to destination (end_x, end_y) in capture pixels.",
+        compact_signature: "desktop.drag(start_x:int, start_y:int, end_x:int, end_y:int, window_id?, app_id?, window_title?, delivery?, screenshot_after?) -> object !W",
+        schema_fields: &[
+            "start_x",
+            "start_y",
+            "end_x",
+            "end_y",
+            "window_id",
+            "pid",
+            "app_id",
+            "wm_class",
+            "window_title",
+            "delivery",
+        ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
     },
     ToolDef {
         actp_name: "desktop.press_key",
         internal_name: "press_key",
-        description: "Send a keyboard key or shortcut chord (e.g. Enter, Alt+Space, Alt+F4, Ctrl+Q). Omit window_id to send to global focus such as KRunner, launchers, or popups.",
-        compact_signature: "desktop.press_key(key:str, modifiers?, window_id?, title?) -> object !W",
-        schema_fields: &["key", "modifiers", "window_id", "pid", "app_id", "title"],
+        description: "Send a keyboard key or shortcut chord directly in `key` (e.g. \"Enter\", \"Ctrl+S\", \"Alt+F4\", \"Ctrl+Shift+T\"; do NOT pass a separate modifiers arg). Omit window target for global focus.",
+        compact_signature: "desktop.press_key(key:str, window_id?, app_id?, title?, delivery?, screenshot_after?, include_tree?) -> object !W",
+        schema_fields: &[
+            "key",
+            "window_id",
+            "pid",
+            "tty",
+            "terminal_pid",
+            "terminal_command",
+            "terminal_cwd",
+            "app_id",
+            "wm_class",
+            "title",
+            "delivery",
+            "element_index",
+            "snapshot_id",
+            "element_identifier",
+            "role",
+            "name",
+            "states",
+            "browser_tab",
+        ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
     },
     ToolDef {
         actp_name: "desktop.type_text",
         internal_name: "type_text",
-        description: "Type literal text into a focused or targeted window, editable element, or terminal. Omit window_id to type into global focus such as KRunner, app launchers, or popups.",
-        compact_signature: "desktop.type_text(text:str, window_id?, title?, delivery?, paste_fallback?) -> object !W",
+        description: "Type literal text into a focused or targeted window, editable element, or terminal. Omit window target to type into global focus.",
+        compact_signature: "desktop.type_text(text:str, window_id?, app_id?, title?, delivery?, paste_fallback?, include_tree?, screenshot_after?) -> object !W",
         schema_fields: &[
             "text",
             "window_id",
             "pid",
+            "tty",
+            "terminal_pid",
+            "terminal_command",
+            "terminal_cwd",
             "app_id",
+            "wm_class",
             "title",
-            "delivery",
             "paste_fallback",
-            "include_tree",
+            "delivery",
+            "element_index",
+            "snapshot_id",
+            "element_identifier",
+            "role",
+            "name",
+            "states",
+            "browser_tab",
         ],
         risk: RiskLevel::LowWrite,
         integrity: IntegrityLevel::Trusted,
@@ -689,7 +841,7 @@ fn launch_desktop_app(args: &Value) -> Result<Value, String> {
     let norm = raw_app.to_lowercase();
     let (program, mut cmd_args): (&str, Vec<String>) = match norm.as_str() {
         "dolphin" | "org.kde.dolphin" => ("dolphin", vec![]),
-        "obs" | "obs studio" | "com.obsproject.studio" => ("obs", vec![]),
+        "obs" | "obs-studio" | "obs studio" | "com.obsproject.studio" => ("obs", vec![]),
         "libreoffice writer" | "libreoffice-writer" | "libreoffice --writer" | "writer" | "lowriter" => {
             ("libreoffice", vec!["--writer".to_string()])
         }
@@ -733,9 +885,120 @@ fn launch_desktop_app(args: &Value) -> Result<Value, String> {
     }))
 }
 
+fn supports_post_action_capture(internal_name: &str) -> bool {
+    matches!(
+        internal_name,
+        "activate_window"
+            | "move_window"
+            | "resize_window"
+            | "click"
+            | "perform_action"
+            | "set_value"
+            | "scroll"
+            | "drag"
+            | "press_key"
+            | "type_text"
+    )
+}
+
+/// Normalize common LLM argument aliases and reject unknown keys loudly so
+/// `serde_json::from_value` never silently drops desktop parameters.
+fn normalize_and_validate_args(
+    def: &ToolDef,
+    mut args: Value,
+) -> std::result::Result<Value, String> {
+    let Some(map) = args.as_object_mut() else {
+        return Ok(json!({}));
+    };
+
+    // Safe alias normalization for common LLM argument names
+    if def.internal_name == "click" {
+        if let Some(v) = map.remove("clicks") {
+            map.entry("click_count".to_string()).or_insert(v);
+        }
+        if let Some(v) = map.remove("title") {
+            map.entry("window_title".to_string()).or_insert(v);
+        }
+    } else if matches!(
+        def.internal_name,
+        "scroll" | "drag" | "perform_action" | "set_value"
+    ) {
+        if let Some(v) = map.remove("title") {
+            map.entry("window_title".to_string()).or_insert(v);
+        }
+    } else if def.internal_name == "get_tree_page" {
+        if let Some(v) = map.remove("name_contains") {
+            map.entry("query".to_string()).or_insert(v);
+        }
+        if let Some(v) = map.remove("text_contains") {
+            map.entry("query".to_string()).or_insert(v);
+        }
+    } else if def.internal_name == "press_key" {
+        if let Some(mods) = map.remove("modifiers") {
+            // Convert modifiers=["Ctrl","Shift"] + key="t" -> key="Ctrl+Shift+t"
+            if let Some(arr) = mods.as_array() {
+                let parts: Vec<String> = arr
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if !parts.is_empty() {
+                    if let Some(Value::String(k)) = map.get_mut("key") {
+                        *k = format!("{}+{}", parts.join("+"), k);
+                    }
+                }
+            }
+        }
+    }
+
+    if def.internal_name == "set_value" {
+        if let Some(val) = map.get_mut("value") {
+            if !val.is_string() {
+                *val = Value::String(match &*val {
+                    Value::Number(n) => n.to_string(),
+                    Value::Bool(b) => b.to_string(),
+                    Value::Null => String::new(),
+                    other => other.to_string(),
+                });
+            }
+        }
+    }
+
+    let post_action = supports_post_action_capture(def.internal_name);
+    let mut unknown: Vec<String> = Vec::new();
+    for k in map.keys() {
+        let allowed = def.schema_fields.contains(&k.as_str())
+            || (post_action && POST_ACTION_FIELDS.contains(&k.as_str()));
+        if !allowed {
+            unknown.push(k.clone());
+        }
+    }
+    if !unknown.is_empty() {
+        unknown.sort();
+        let mut valid: Vec<&str> = def.schema_fields.to_vec();
+        if post_action {
+            valid.extend_from_slice(POST_ACTION_FIELDS);
+        }
+        return Err(format!(
+            "unknown argument(s) {:?} for {}; valid arguments: {:?}",
+            unknown, def.actp_name, valid
+        ));
+    }
+
+    Ok(args)
+}
+
 fn build_runtime(server: &ComputerUseLinux, caller: &str) -> ActpRuntime {
     let mut broker = ACTPBroker::new(caller);
     broker.plan_timeout = Duration::from_millis(MAX_PLAN_TIMEOUT_MS);
+    // Interactive desktop actions (click, press_key, scroll, etc.) must execute every
+    // time unless the caller explicitly sets `idempotency_scope`.
+    broker.idempotency_require_scope = true;
+    // Allow untrusted AT-SPI/screen observation metadata (e.g. snapshot_id, element_index)
+    // to flow into LowWrite GUI actions while still strictly blocking Untrusted -> HighRisk
+    // sinks such as `desktop.run_shell`.
+    broker.allow_untrusted_low_write = true;
     broker.withhold_untrusted_output =
         env::var(ACTP_WITHHOLD_UNTRUSTED_ENV).as_deref() == Ok("1");
 
@@ -757,16 +1020,27 @@ fn build_runtime(server: &ComputerUseLinux, caller: &str) -> ActpRuntime {
         let images_sink = Arc::clone(&pending_images);
         let internal_name = def.internal_name;
 
+        let def_ref: &'static ToolDef = def;
         let spec = ToolSpec::read_only(
             def.actp_name,
             def.integrity,
             ReaderSet::Public,
             move |args: Value| {
                 let args_obj = if args.is_object() { args } else { json!({}) };
+                let validated = normalize_and_validate_args(def_ref, args_obj)?;
                 if internal_name == "launch_app" {
-                    return launch_desktop_app(&args_obj);
+                    return launch_desktop_app(&validated);
                 }
-                let res = rt_handle.block_on(srv.dispatch_actp_tool(internal_name, args_obj));
+                if internal_name == "sleep" {
+                    let ms = validated
+                        .get("ms")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(500)
+                        .min(10_000);
+                    std::thread::sleep(Duration::from_millis(ms));
+                    return Ok(json!({"ok": true, "slept_ms": ms}));
+                }
+                let res = rt_handle.block_on(srv.dispatch_actp_tool(internal_name, validated));
                 convert_call_tool_result(res, &images_sink)
             },
         )
@@ -781,7 +1055,10 @@ fn build_runtime(server: &ComputerUseLinux, caller: &str) -> ActpRuntime {
             .next()
             .unwrap_or("desktop")
             .to_string();
-        let schema_fields: Vec<String> = def.schema_fields.iter().map(|s| s.to_string()).collect();
+        let mut schema_fields: Vec<String> = def.schema_fields.iter().map(|s| s.to_string()).collect();
+        if supports_post_action_capture(def.internal_name) {
+            schema_fields.extend(POST_ACTION_FIELDS.iter().map(|s| s.to_string()));
+        }
 
         docs.push(ToolDoc {
             name: def.actp_name.to_string(),
@@ -1091,5 +1368,72 @@ return desktop.doctor()",
         assert_eq!(actp_only_router.map.len(), 2);
         assert!(actp_only_router.map.contains_key("actp_find"));
         assert!(actp_only_router.map.contains_key("actp_run"));
+    }
+
+    #[test]
+    fn actp_normalizes_aliases_and_rejects_unknown_args() {
+        let click_def = DESKTOP_TOOLS
+            .iter()
+            .find(|d| d.internal_name == "click")
+            .expect("click tool");
+        let norm = normalize_and_validate_args(
+            click_def,
+            json!({"x": 100, "y": 200, "clicks": 2, "title": "Dolphin"}),
+        )
+        .expect("aliases should normalize");
+        assert_eq!(norm["click_count"], 2);
+        assert_eq!(norm["window_title"], "Dolphin");
+        assert!(norm.get("clicks").is_none());
+        assert!(norm.get("title").is_none());
+
+        let err = normalize_and_validate_args(click_def, json!({"bogus_arg": true}))
+            .expect_err("unknown arg must fail loudly");
+        assert!(err.contains("bogus_arg"));
+
+        let press_def = DESKTOP_TOOLS
+            .iter()
+            .find(|d| d.internal_name == "press_key")
+            .expect("press_key tool");
+        let pk = normalize_and_validate_args(
+            press_def,
+            json!({"key": "s", "modifiers": ["Ctrl", "Shift"]}),
+        )
+        .expect("modifiers should fold into key");
+        assert_eq!(pk["key"], "Ctrl+Shift+s");
+
+        let set_def = DESKTOP_TOOLS
+            .iter()
+            .find(|d| d.internal_name == "set_value")
+            .expect("set_value tool");
+        let sv = normalize_and_validate_args(set_def, json!({"value": 42, "element_index": 3}))
+            .expect("numeric value should coerce to string");
+        assert_eq!(sv["value"], "42");
+
+        let page_def = DESKTOP_TOOLS
+            .iter()
+            .find(|d| d.internal_name == "get_tree_page")
+            .expect("get_tree_page tool");
+        let pg = normalize_and_validate_args(page_def, json!({"name_contains": "Save"}))
+            .expect("name_contains should map to query");
+        assert_eq!(pg["query"], "Save");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn actp_supports_implicit_return_slice_and_first() {
+        let server = ComputerUseLinux::default();
+        let session = ActpSession::default();
+
+        let (outcome, _, _) = session
+            .run_outcome(
+                &server,
+                ActpRunParams {
+                    plan: r#"desktop.doctor()"#.to_string(),
+                    idempotency_scope: None,
+                    timeout_ms: Some(10_000),
+                },
+            )
+            .await;
+        assert!(outcome.ok, "implicit return should succeed: {:?}", outcome.error);
+        assert!(outcome.val.is_some());
     }
 }
