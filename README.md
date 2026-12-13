@@ -22,6 +22,10 @@
 
 This fork integrates the pure-Rust **ACTP** broker (`actp-rs`) directly into `computer-use-linux`, providing a sandbox-free, total-functional alternative to exposing 24 MCP tool schemas or running an unsandboxed Node.js REPL:
 
+**How ACTP works** · 60 seconds
+
+![ACTP filters logs, reuses a result and checks a payment limit](assets/actp-overview.gif)
+
 - **2-Primitive Kernel (`actp_find`, `actp_run`):** Discover `desktop.*` tools via zero-neural-weight `ACTP-SGIE` semantic search (`catalog`, `compact`, `full`) and execute multi-step `ACTP-IR` plans in a single turn.
 - **Out-of-Band `cap://` Memory Bus:** Large AT-SPI accessibility trees and desktop outputs stay in the 128-bit HMAC-authenticated `CASHeap` while `ACTP-IR` pipes (`filter`, `select`, `sort`, `group_count`, `slice`, `count`) and `get(obj, "field")` return only what the agent needs.
 - **Dual-Lattice IFC:** Screen/AT-SPI observation tools (`desktop.get_app_state`, `desktop.get_tree_page`, `desktop.screenshot`) are labeled `UNTRUSTED` so untrusted UI content cannot flow into `HighRisk` sinks (`desktop.run_shell`).
